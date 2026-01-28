@@ -2,40 +2,52 @@
 
 module.exports = {
     async up(queryInterface, Sequelize) {
-        // Add columns with NULL defaults - safe for existing rows
-        await queryInterface.addColumn('events', 'sender_email', {
-            type: Sequelize.STRING(255),
-            allowNull: true,
-            comment: 'Event-specific sender email (optional)'
-        });
+        const tableInfo = await queryInterface.describeTable('events');
 
-        await queryInterface.addColumn('events', 'sender_password_encrypted', {
-            type: Sequelize.TEXT,
-            allowNull: true,
-            comment: 'AES-256 encrypted password for sender email'
-        });
+        if (!tableInfo.sender_email) {
+            await queryInterface.addColumn('events', 'sender_email', {
+                type: Sequelize.STRING(255),
+                allowNull: true,
+                comment: 'Event-specific sender email (optional)'
+            });
+        }
 
-        await queryInterface.addColumn('events', 'smtp_host', {
-            type: Sequelize.STRING(255),
-            allowNull: true,
-            defaultValue: 'smtp.gmail.com',
-            comment: 'SMTP server for event email'
-        });
+        if (!tableInfo.sender_password_encrypted) {
+            await queryInterface.addColumn('events', 'sender_password_encrypted', {
+                type: Sequelize.TEXT,
+                allowNull: true,
+                comment: 'AES-256 encrypted password for sender email'
+            });
+        }
 
-        await queryInterface.addColumn('events', 'smtp_port', {
-            type: Sequelize.INTEGER,
-            allowNull: true,
-            defaultValue: 587,
-            comment: 'SMTP port for event email'
-        });
+        if (!tableInfo.smtp_host) {
+            await queryInterface.addColumn('events', 'smtp_host', {
+                type: Sequelize.STRING(255),
+                allowNull: true,
+                defaultValue: 'smtp.gmail.com',
+                comment: 'SMTP server for event email'
+            });
+        }
 
-        // Add index for performance (optional but recommended)
-        await queryInterface.addIndex('events', ['sender_email'], {
-            name: 'idx_events_sender_email',
-            unique: false
-        });
+        if (!tableInfo.smtp_port) {
+            await queryInterface.addColumn('events', 'smtp_port', {
+                type: Sequelize.INTEGER,
+                allowNull: true,
+                defaultValue: 587,
+                comment: 'SMTP port for event email'
+            });
+        }
 
-        console.log('✅ Dynamic email columns added successfully');
+        try {
+            await queryInterface.addIndex('events', ['sender_email'], {
+                name: 'idx_events_sender_email',
+                unique: false
+            });
+        } catch (e) {
+            console.log('Skipping index creation: already exists or other error', e.message);
+        }
+
+        console.log('✅ Dynamic email columns check/update completed');
     },
 
     async down(queryInterface, Sequelize) {

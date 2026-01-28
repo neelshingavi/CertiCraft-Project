@@ -49,6 +49,9 @@ app.use('/api/collaboration', require('./routes/collaboration'));
 app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api/users', require('./routes/users'));
 
+// Global Error Handler (Must be last)
+app.use(require('./middleware/errorHandler'));
+
 const PORT = process.env.PORT || 8080;
 
 async function start() {

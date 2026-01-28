@@ -57,8 +57,13 @@ const isSupabaseUrl = (filePath) => {
 // Helper to download a file from URL and return as buffer
 const downloadFileFromUrl = async (url) => {
     try {
-        const response = await fetch(url);
+        // Ensure URL is properly encoded (handles spaces in filenames)
+        const safeUrl = new URL(url).toString();
+        console.log(`Downloading file from: ${safeUrl}`);
+
+        const response = await fetch(safeUrl);
         if (!response.ok) {
+            console.error(`Download failed with status ${response.status} ${response.statusText} for URL: ${safeUrl}`);
             throw new Error(`Failed to fetch file: ${response.statusText}`);
         }
         const arrayBuffer = await response.arrayBuffer();

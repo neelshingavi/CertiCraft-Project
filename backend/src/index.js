@@ -53,12 +53,34 @@ const PORT = process.env.PORT || 8080;
 
 async function start() {
   try {
-    // Attempt DB connection
-    await sequelize.authenticate();
-    console.log('Database connected');
+    // Attempt DB connection with retries (useful for Supabase cold starts)
+    const MAX_RETRIES = 3;
+    let retries = 0;
+    while (retries < MAX_RETRIES) {
+      try {
+        await sequelize.authenticate();
+        console.log('Database connected successfully.');
+        break;
+      } catch (err) {
+        retries++;
+        console.error(`Database connection attempt ${retries}/${MAX_RETRIES} failed: ${err.message}`);
+        if (retries === MAX_RETRIES) {
+          console.error('All database connection attempts failed.');
+          // We continue to start the server so Render detects the port
+        } else {
+          console.log('Retrying in 5 seconds...');
+          await new Promise(resolve => setTimeout(resolve, 5000));
+        }
+      }
+    }
 
-    // Sync models - using force: false to be safe in prod
-    await sequelize.sync({ alter: true });
+    // Sync models - only if connected
+    try {
+      await sequelize.sync({ alter: true });
+      console.log('Database synced (alter: true)');
+    } catch (syncErr) {
+      console.error('Model sync failed (continuing startup):', syncErr.message);
+    }
 
     // Log dynamic email feature status
     const dynamicEmailEnabled = process.env.ENABLE_DYNAMIC_EMAIL === 'true';

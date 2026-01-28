@@ -11,7 +11,14 @@ const dbConfig = {
         ssl: {
             require: true,
             rejectUnauthorized: false
-        }
+        },
+        connectTimeout: 60000 // 60s timeout for migration connections
+    },
+    pool: {
+        max: 2,
+        min: 0,
+        acquire: 60000,
+        idle: 10000
     },
     logging: false
 };

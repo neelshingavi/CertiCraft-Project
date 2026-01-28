@@ -54,6 +54,8 @@ app.use(require('./middleware/errorHandler'));
 
 const PORT = process.env.PORT || 8080;
 
+const server = app.listen(PORT, () => console.log(`Server listening on ${PORT}`));
+
 async function start() {
   try {
     // Attempt DB connection with retries (useful for Supabase cold starts)
@@ -69,7 +71,6 @@ async function start() {
         console.error(`Database connection attempt ${retries}/${MAX_RETRIES} failed: ${err.message}`);
         if (retries === MAX_RETRIES) {
           console.error('All database connection attempts failed.');
-          // We continue to start the server so Render detects the port
         } else {
           console.log('Retrying in 5 seconds...');
           await new Promise(resolve => setTimeout(resolve, 5000));
@@ -99,12 +100,7 @@ async function start() {
 
   } catch (err) {
     console.error('Database connection/sync failed:', err.message);
-    // We continue to start the server so Render detects the port
-    // API endpoints will fail if DB is down, which is expected
   }
-
-  // Start server regardless of DB state so Render doesn't time out
-  app.listen(PORT, () => console.log(`Server listening on ${PORT}`));
 }
 
 start();

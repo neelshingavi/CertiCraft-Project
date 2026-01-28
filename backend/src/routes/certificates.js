@@ -276,13 +276,21 @@ router.post('/:id/send-email', auth, async (req, res) => {
           <p>You have successfully completed <strong>${cert.Event.eventName}</strong>.</p>
           <p>You can verify your certificate at: 
             <a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/verify/${cert.verificationId}">
-              Verfication Link
+              Verification Link
             </a>
           </p>
           <p>Best regards,<br/>The CertiCraft Team</p>
         </div>
       `,
-      attachments
+      attachments,
+      // Event configuration for dynamic email
+      eventConfig: {
+        senderEmail: cert.Event.senderEmail,
+        senderPasswordEncrypted: cert.Event.senderPasswordEncrypted,
+        smtpHost: cert.Event.smtpHost,
+        smtpPort: cert.Event.smtpPort,
+        organizerName: cert.Event.organizerName
+      }
     });
 
     // Clean up temporary file if created
@@ -316,6 +324,18 @@ router.post('/events/:eventId/send-all', auth, checkEventOwnership, async (req, 
       include: [Participant, Event]
     });
 
+    // Get event for dynamic email config
+    const event = certs.length > 0 ? certs[0].Event : await Event.findByPk(eventId);
+
+    // Build event config for dynamic email
+    const eventConfig = event ? {
+      senderEmail: event.senderEmail,
+      senderPasswordEncrypted: event.senderPasswordEncrypted,
+      smtpHost: event.smtpHost,
+      smtpPort: event.smtpPort,
+      organizerName: event.organizerName
+    } : null;
+
     const emailPayloads = [];
     const certMap = new Map(); // To track which cert corresponds to which payload used
 
@@ -348,7 +368,7 @@ router.post('/events/:eventId/send-all', auth, checkEventOwnership, async (req, 
             <p>You have successfully completed <strong>${cert.Event.eventName}</strong>.</p>
             <p>You can verify your certificate at: 
               <a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/verify/${cert.verificationId}">
-                Verfication Link
+                Verification Link
               </a>
             </p>
           </div>
@@ -365,7 +385,7 @@ router.post('/events/:eventId/send-all', auth, checkEventOwnership, async (req, 
     }
 
     const { sendBatchEmails } = require('../utils/email');
-    const result = await sendBatchEmails(emailPayloads);
+    const result = await sendBatchEmails(emailPayloads, eventConfig);
 
     // Cleanup temp files & Update Status
     // Since batch send is all-or-nothing per chunk or returns individual statuses, 
@@ -424,6 +444,15 @@ router.post('/events/:eventId/send-updates', auth, checkEventOwnership, async (r
       return res.json({ message: 'No participants to update.' });
     }
 
+    // Build event config for dynamic email
+    const eventConfig = event ? {
+      senderEmail: event.senderEmail,
+      senderPasswordEncrypted: event.senderPasswordEncrypted,
+      smtpHost: event.smtpHost,
+      smtpPort: event.smtpPort,
+      organizerName: event.organizerName
+    } : null;
+
     const emailPayloads = participants.map(p => ({
       to: p.email,
       subject: subject,
@@ -436,7 +465,7 @@ router.post('/events/:eventId/send-updates', auth, checkEventOwnership, async (r
         `
     }));
 
-    const result = await sendBatchEmails(emailPayloads);
+    const result = await sendBatchEmails(emailPayloads, eventConfig);
 
     if (result.success) {
       await Promise.all(participants.map(p => p.update({ updateEmailStatus: 'SENT' })));

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { Event } = require('../models');
 const auth = require('../middleware/auth');
+const { encrypt } = require('../utils/encryption');
 
 // CRUD for events
 // CRUD for events
@@ -26,7 +27,15 @@ router.get('/', auth, async (req, res) => {
     const allEvents = [...ownedEvents, ...sharedEvents];
     const uniqueEvents = Array.from(new Map(allEvents.map(item => [item.id, item])).values());
 
-    res.json(uniqueEvents);
+    // Sanitize responses - never return encrypted passwords
+    const sanitizedEvents = uniqueEvents.map(event => {
+      const e = event.toJSON();
+      delete e.senderPasswordEncrypted;
+      e.hasCustomEmail = !!(event.senderEmail && event.senderPasswordEncrypted);
+      return e;
+    });
+
+    res.json(sanitizedEvents);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -34,9 +43,40 @@ router.get('/', auth, async (req, res) => {
 
 router.post('/', auth, async (req, res) => {
   try {
-    const payload = { ...req.body, organizerId: req.user.id };
+    const { senderEmail, senderPassword, smtpHost, smtpPort, ...eventData } = req.body;
+
+    const payload = { ...eventData, organizerId: req.user.id };
+
+    // Only process dynamic email if feature enabled
+    if (process.env.ENABLE_DYNAMIC_EMAIL === 'true' && senderEmail) {
+      // Basic email validation
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(senderEmail)) {
+        return res.status(400).json({ error: 'Invalid sender email format' });
+      }
+
+      payload.senderEmail = senderEmail;
+
+      if (senderPassword) {
+        try {
+          payload.senderPasswordEncrypted = encrypt(senderPassword);
+        } catch (err) {
+          console.error('Encryption failed:', err.message);
+          return res.status(500).json({ error: 'Failed to secure email credentials' });
+        }
+      }
+
+      if (smtpHost) payload.smtpHost = smtpHost;
+      if (smtpPort) payload.smtpPort = parseInt(smtpPort);
+    }
+
     const event = await Event.create(payload);
-    res.json(event);
+
+    // Sanitize response - never return encrypted password
+    const response = event.toJSON();
+    delete response.senderPasswordEncrypted;
+
+    res.json(response);
   } catch (error) {
     console.error('Create event error:', error);
     res.status(400).json({ error: error.message || 'Failed to create event' });
@@ -44,51 +84,110 @@ router.post('/', auth, async (req, res) => {
 });
 
 router.get('/:id', auth, async (req, res) => {
-  const id = req.params.id;
+  try {
+    const id = req.params.id;
 
-  // Check if user is organizer
-  let event = await Event.findOne({ where: { id, organizerId: req.user.id } });
-  if (event) return res.json(event);
+    // Check if user is organizer
+    let event = await Event.findOne({ where: { id, organizerId: req.user.id } });
 
-  // Check if user is accepted collaborator
-  const { Collaborator } = require('../models');
-  const isCollab = await Collaborator.findOne({
-    where: { eventId: id, userId: req.user.id, status: 'ACCEPTED' }
-  });
+    // Check if user is accepted collaborator
+    if (!event) {
+      const { Collaborator } = require('../models');
+      const isCollab = await Collaborator.findOne({
+        where: { eventId: id, userId: req.user.id, status: 'ACCEPTED' }
+      });
+      if (isCollab) {
+        event = await Event.findByPk(id);
+      }
+    }
 
-  if (isCollab) {
-    event = await Event.findByPk(id);
-    if (event) return res.json(event);
+    if (!event) {
+      return res.status(404).json({ message: 'Not found' });
+    }
+
+    // Sanitize response - never return encrypted password
+    const response = event.toJSON();
+    delete response.senderPasswordEncrypted;
+    // Add a flag to indicate if custom email is configured
+    response.hasCustomEmail = !!(event.senderEmail && event.senderPasswordEncrypted);
+
+    return res.json(response);
+  } catch (error) {
+    console.error('Get event error:', error);
+    return res.status(500).json({ error: error.message || 'Failed to get event' });
   }
-
-  return res.status(404).json({ message: 'Not found' });
 });
 
 router.put('/:id', auth, async (req, res) => {
-  const id = req.params.id;
+  try {
+    const id = req.params.id;
+    const { senderEmail, senderPassword, smtpHost, smtpPort, ...eventData } = req.body;
 
-  // Check if user is organizer
-  let event = await Event.findOne({ where: { id, organizerId: req.user.id } });
-  if (event) {
-    await event.update(req.body);
-    return res.json(event);
-  }
+    // Check if user is organizer
+    let event = await Event.findOne({ where: { id, organizerId: req.user.id } });
 
-  // Check if user is accepted collaborator
-  const { Collaborator } = require('../models');
-  const isCollab = await Collaborator.findOne({
-    where: { eventId: id, userId: req.user.id, status: 'ACCEPTED' }
-  });
-
-  if (isCollab) {
-    event = await Event.findByPk(id);
-    if (event) {
-      await event.update(req.body);
-      return res.json(event);
+    // Check if user is accepted collaborator
+    if (!event) {
+      const { Collaborator } = require('../models');
+      const isCollab = await Collaborator.findOne({
+        where: { eventId: id, userId: req.user.id, status: 'ACCEPTED' }
+      });
+      if (isCollab) {
+        event = await Event.findByPk(id);
+      }
     }
-  }
 
-  return res.status(404).json({ message: 'Not found' });
+    if (!event) {
+      return res.status(404).json({ message: 'Not found' });
+    }
+
+    // Prepare update payload
+    const updatePayload = { ...eventData };
+
+    // Only process dynamic email if feature enabled
+    if (process.env.ENABLE_DYNAMIC_EMAIL === 'true') {
+      if (senderEmail !== undefined) {
+        if (senderEmail === '' || senderEmail === null) {
+          // Clear dynamic email config
+          updatePayload.senderEmail = null;
+          updatePayload.senderPasswordEncrypted = null;
+          updatePayload.smtpHost = null;
+          updatePayload.smtpPort = null;
+        } else {
+          // Basic email validation
+          const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+          if (!emailRegex.test(senderEmail)) {
+            return res.status(400).json({ error: 'Invalid sender email format' });
+          }
+
+          updatePayload.senderEmail = senderEmail;
+
+          if (senderPassword) {
+            try {
+              updatePayload.senderPasswordEncrypted = encrypt(senderPassword);
+            } catch (err) {
+              console.error('Encryption failed:', err.message);
+              return res.status(500).json({ error: 'Failed to secure email credentials' });
+            }
+          }
+
+          if (smtpHost !== undefined) updatePayload.smtpHost = smtpHost || 'smtp.gmail.com';
+          if (smtpPort !== undefined) updatePayload.smtpPort = smtpPort ? parseInt(smtpPort) : 587;
+        }
+      }
+    }
+
+    await event.update(updatePayload);
+
+    // Sanitize response - never return encrypted password
+    const response = event.toJSON();
+    delete response.senderPasswordEncrypted;
+
+    return res.json(response);
+  } catch (error) {
+    console.error('Update event error:', error);
+    return res.status(500).json({ error: error.message || 'Failed to update event' });
+  }
 });
 
 router.delete('/:id', auth, async (req, res) => {

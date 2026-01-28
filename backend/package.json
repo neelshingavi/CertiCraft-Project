@@ -9,7 +9,9 @@
     "dev": "nodemon src/index.js",
     "migrate": "sequelize db:migrate",
     "migrate:undo": "sequelize db:migrate:undo",
+    "migrate:status": "sequelize db:migrate:status",
     "seed": "sequelize db:seed:all",
+    "generate-key": "node scripts/generate-encryption-key.js",
     "test": "jest --runInBand"
   },
   "dependencies": {

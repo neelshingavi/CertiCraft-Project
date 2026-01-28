@@ -60,6 +60,18 @@ async function start() {
     // Sync models - using force: false to be safe in prod
     await sequelize.sync({ alter: true });
 
+    // Log dynamic email feature status
+    const dynamicEmailEnabled = process.env.ENABLE_DYNAMIC_EMAIL === 'true';
+    const hasEncryptionKey = process.env.ENCRYPTION_KEY && process.env.ENCRYPTION_KEY.length === 64;
+
+    if (dynamicEmailEnabled && hasEncryptionKey) {
+      console.log('📧 Dynamic Email Feature: ENABLED');
+    } else if (dynamicEmailEnabled && !hasEncryptionKey) {
+      console.warn('⚠️  Dynamic Email Feature: ENABLED but ENCRYPTION_KEY missing/invalid');
+    } else {
+      console.log('📧 Dynamic Email Feature: DISABLED (set ENABLE_DYNAMIC_EMAIL=true to enable)');
+    }
+
   } catch (err) {
     console.error('Database connection/sync failed:', err.message);
     // We continue to start the server so Render detects the port

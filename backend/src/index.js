@@ -82,6 +82,21 @@ async function start() {
     try {
       await sequelize.sync({ alter: true });
       console.log('Database synced (alter: true)');
+
+      // Run migrations explicitly (in background)
+      console.log('Running migrations...');
+      const { exec } = require('child_process');
+      exec('npx sequelize db:migrate', (error, stdout, stderr) => {
+        if (error) {
+          console.error(`Migration error: ${error.message}`);
+          return;
+        }
+        if (stderr) {
+          console.error(`Migration stderr: ${stderr}`);
+        }
+        console.log(`Migration stdout: ${stdout}`);
+      });
+
     } catch (syncErr) {
       console.error('Model sync failed (continuing startup):', syncErr.message);
     }

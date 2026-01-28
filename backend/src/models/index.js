@@ -6,6 +6,7 @@ const db = {};
 
 let sequelize;
 if (process.env.DATABASE_URL) {
+  console.log('Using DATABASE_URL for database connection');
   // Use explicit options to ensure dialectOptions are respected
   sequelize = new Sequelize(process.env.DATABASE_URL, {
     dialect: 'postgres',
@@ -16,7 +17,8 @@ if (process.env.DATABASE_URL) {
         rejectUnauthorized: false
       },
       // Keep family: 4 here as a backup for the driver
-      family: 4
+      family: 4,
+      connectTimeout: 60000 // 60 seconds
     },
     // Optimized pool config for Supabase free tier
     pool: {
@@ -27,6 +29,7 @@ if (process.env.DATABASE_URL) {
     }
   });
 } else if (process.env.DB_HOST) {
+  console.log('Using DB_HOST for database connection:', process.env.DB_HOST);
   sequelize = new Sequelize(
     process.env.DB_NAME || 'certificate_system',
     process.env.DB_USER || 'macbook',
@@ -36,12 +39,13 @@ if (process.env.DATABASE_URL) {
       port: process.env.DB_PORT || 5432,
       dialect: 'postgres',
       logging: false,
-      dialectOptions: {
+      dialectOptions: process.env.DB_HOST === 'localhost' ? { family: 4 } : {
         ssl: {
           require: true,
           rejectUnauthorized: false
         },
-        family: 4
+        family: 4,
+        connectTimeout: 60000
       }
     }
   );

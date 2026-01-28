@@ -7,7 +7,7 @@ const dbConfig = {
     host: process.env.DB_HOST || 'localhost',
     port: process.env.DB_PORT || 5432,
     dialect: 'postgres',
-    dialectOptions: {
+    dialectOptions: process.env.DB_HOST === 'localhost' ? {} : {
         ssl: {
             require: true,
             rejectUnauthorized: false

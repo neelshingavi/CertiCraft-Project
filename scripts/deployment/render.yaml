@@ -3,53 +3,38 @@ services:
     name: certicraft-backend
     env: node
     plan: free
-    buildCommand: cd backend && npm install
-    startCommand: cd backend && npm start
-    healthCheckPath: /api/health
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
     envVars:
+      - key: NODE_ENV
+        value: production
       - key: DATABASE_URL
         sync: false
-      - key: DB_USERNAME
-        sync: false
-      - key: DB_PASSWORD
-        sync: false
       - key: JWT_SECRET
         generateValue: true
-      - key: EMAIL_USERNAME
+      - key: FRONTEND_URL
         sync: false
-      - key: EMAIL_APP_PASSWORD
+      - key: ENCRYPTION_KEY
         sync: false
+      - key: ENABLE_DYNAMIC_EMAIL
+        value: "false"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_HOST
+        value: smtp.gmail.com
+      - key: MAIL_PORT
+        value: "587"
       - key: SUPABASE_URL
         sync: false
-      - key: SUPABASE_SERVICE_KEY
-        sync: false
-      - key: SUPABASE_BUCKET
-        value: certificates
-      - key: CORS_ORIGINS
-        sync: false
-      - key: FRONTEND_URL
+      - key: SUPABASE_ANON_KEY
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
-      - key: JWT_SECRET
-        generateValue: true
-      - key: EMAIL_USERNAME
-        sync: false
-      - key: EMAIL_APP_PASSWORD
-        sync: false
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SERVICE_KEY
-        sync: false
-      - key: SUPABASE_BUCKET
-        value: certificates
-      - key: CORS_ORIGINS
-        sync: false
-      - key: FRONTEND_URL
-        sync: false
-      - key: GOOGLE_CLIENT_ID
-        sync: false
-      - key: GOOGLE_CLIENT_SECRET
+      - key: GOOGLE_CALLBACK_URL
         sync: false

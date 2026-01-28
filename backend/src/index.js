@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const { sequelize } = require('./models');
+const { checkDbReady, setDbReady } = require('./middleware/dbReady');
 
 const app = express();
 app.use(cors({
@@ -28,7 +29,12 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Health check endpoints (BEFORE db check middleware)
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
+app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+
+// Database readiness guard - returns 503 if DB not ready
+app.use(checkDbReady);
 
 // initialize auth (Google OAuth)
 require('./auth/passport')(app);
@@ -54,67 +60,66 @@ app.use(require('./middleware/errorHandler'));
 
 const PORT = process.env.PORT || 8080;
 
+// Start server IMMEDIATELY to satisfy Render port scan
 const server = app.listen(PORT, () => console.log(`Server listening on ${PORT}`));
 
+// Initialize database connection in background
 async function start() {
-  try {
-    // Attempt DB connection with retries (useful for Supabase cold starts)
-    const MAX_RETRIES = 3;
-    let retries = 0;
-    while (retries < MAX_RETRIES) {
-      try {
-        await sequelize.authenticate();
-        console.log('Database connected successfully.');
-        break;
-      } catch (err) {
-        retries++;
-        console.error(`Database connection attempt ${retries}/${MAX_RETRIES} failed: ${err.message}`);
-        if (retries === MAX_RETRIES) {
-          console.error('All database connection attempts failed.');
-        } else {
-          console.log('Retrying in 5 seconds...');
-          await new Promise(resolve => setTimeout(resolve, 5000));
-        }
-      }
-    }
+  const MAX_RETRIES = 5;
+  let retries = 0;
 
-    // Sync models - only if connected
+  while (retries < MAX_RETRIES) {
     try {
-      await sequelize.sync({ alter: true });
-      console.log('Database synced (alter: true)');
+      console.log(`Database connection attempt ${retries + 1}/${MAX_RETRIES}...`);
+      await sequelize.authenticate();
+      console.log('✅ Database connected successfully.');
 
-      // Run migrations explicitly (in background)
+      // Sync models
+      await sequelize.sync({ alter: true });
+      console.log('✅ Database synced (alter: true)');
+
+      // Mark database as ready - routes will now work
+      setDbReady(true);
+
+      // Run migrations in background (non-blocking)
       console.log('Running migrations...');
       const { exec } = require('child_process');
-      exec('npx sequelize db:migrate', (error, stdout, stderr) => {
+      exec('npx sequelize db:migrate', { cwd: __dirname + '/..' }, (error, stdout, stderr) => {
         if (error) {
           console.error(`Migration error: ${error.message}`);
           return;
         }
-        if (stderr) {
-          console.error(`Migration stderr: ${stderr}`);
-        }
-        console.log(`Migration stdout: ${stdout}`);
+        if (stdout) console.log(`Migration: ${stdout}`);
+        if (stderr && !stderr.includes('Sequelize CLI')) console.error(`Migration stderr: ${stderr}`);
       });
 
-    } catch (syncErr) {
-      console.error('Model sync failed (continuing startup):', syncErr.message);
+      break; // Success - exit retry loop
+
+    } catch (err) {
+      retries++;
+      console.error(`❌ Database connection attempt ${retries}/${MAX_RETRIES} failed: ${err.message}`);
+
+      if (retries === MAX_RETRIES) {
+        console.error('🔴 All database connection attempts failed. Service will return 503 for DB-dependent routes.');
+        // Don't crash - keep serving health checks and static responses
+      } else {
+        const waitTime = 5000 * retries; // Exponential backoff: 5s, 10s, 15s, 20s
+        console.log(`Retrying in ${waitTime / 1000} seconds...`);
+        await new Promise(resolve => setTimeout(resolve, waitTime));
+      }
     }
+  }
 
-    // Log dynamic email feature status
-    const dynamicEmailEnabled = process.env.ENABLE_DYNAMIC_EMAIL === 'true';
-    const hasEncryptionKey = process.env.ENCRYPTION_KEY && process.env.ENCRYPTION_KEY.length === 64;
+  // Log dynamic email feature status
+  const dynamicEmailEnabled = process.env.ENABLE_DYNAMIC_EMAIL === 'true';
+  const hasEncryptionKey = process.env.ENCRYPTION_KEY && process.env.ENCRYPTION_KEY.length === 64;
 
-    if (dynamicEmailEnabled && hasEncryptionKey) {
-      console.log('📧 Dynamic Email Feature: ENABLED');
-    } else if (dynamicEmailEnabled && !hasEncryptionKey) {
-      console.warn('⚠️  Dynamic Email Feature: ENABLED but ENCRYPTION_KEY missing/invalid');
-    } else {
-      console.log('📧 Dynamic Email Feature: DISABLED (set ENABLE_DYNAMIC_EMAIL=true to enable)');
-    }
-
-  } catch (err) {
-    console.error('Database connection/sync failed:', err.message);
+  if (dynamicEmailEnabled && hasEncryptionKey) {
+    console.log('📧 Dynamic Email Feature: ENABLED');
+  } else if (dynamicEmailEnabled && !hasEncryptionKey) {
+    console.warn('⚠️  Dynamic Email Feature: ENABLED but ENCRYPTION_KEY missing/invalid');
+  } else {
+    console.log('📧 Dynamic Email Feature: DISABLED (set ENABLE_DYNAMIC_EMAIL=true to enable)');
   }
 }
 

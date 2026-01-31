@@ -18,15 +18,12 @@ if (process.env.DATABASE_URL) {
       },
       // Keep family: 4 here as a backup for the driver
       family: 4,
-      connectTimeout: 120000, // 120 seconds
-      keepAlive: true,        // Prevent connection drop
-      idle_in_transaction_session_timeout: 60000
     },
-    // Optimized pool config for Supabase free tier
+    // optimized for Supabase transaction pooler
     pool: {
-      max: 2,          // Reduced from 5 - Supabase free tier has low connection limits
+      max: 10,
       min: 0,
-      acquire: 60000,  // Increased from 30000 - give more time to acquire
+      acquire: 30000,
       idle: 10000
     }
   });
